@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/notnil/chess"
@@ -805,6 +806,28 @@ func checkAddr(address string) error {
 	}
 	return nil
 }
+
+const shutdownTimeout = 5 * time.Second
+
+func serveUntilDone(ctx context.Context, server *http.Server, listener net.Listener, timeout time.Duration) error {
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	select {
+	case err := <-served:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		_ = server.Close()
+		return err
+	}
+	return nil
+}
 func main() {
 	a := newApp("data")
 	address := os.Getenv("STOCKLLAMA_ADDR")
@@ -819,12 +842,10 @@ func main() {
 		log.Fatal("Cannot start StockLlama: ", err)
 	}
 	server := &http.Server{Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt)
-	go func() { <-stop; server.Close() }()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	fmt.Printf("StockLlama is ready: http://%s\nPress Ctrl+C to stop.\n", listener.Addr())
-	err = server.Serve(listener)
-	if err != nil && err != http.ErrServerClosed {
+	if err := serveUntilDone(ctx, server, listener, shutdownTimeout); err != nil {
 		log.Print(err)
 	}
 	a.stopOllama()
