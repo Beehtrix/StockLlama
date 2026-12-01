@@ -107,7 +107,9 @@ done
 
 echo "StockLlama: $app_url - press Ctrl+C to stop."
 open_browser
-if ! wait "$app_pid"; then
+if wait "$app_pid"; then
+    :
+else
     status=$?
     # A second launcher that lost the bind race exits here while the winner serves.
     is_ready && exit 0
