@@ -14,15 +14,21 @@ fail() {
     exit 1
 }
 
+case $address in
+    *:0) fail "STOCKLLAMA_ADDR must use a fixed port, for example 127.0.0.1:8765." ;;
+    127.0.0.1:* | localhost:* | '[::1]:'*) ;;
+    *) fail "STOCKLLAMA_ADDR must bind to 127.0.0.1, localhost, or [::1], for example 127.0.0.1:8765." ;;
+esac
+
 if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
     fail "curl or wget is required to check that the app is ready."
 fi
 
 fetch_health() {
     if command -v curl >/dev/null 2>&1; then
-        curl -fsg --max-time 1 "$app_url/health" 2>/dev/null
+        curl -fsg --noproxy "*" --max-time 1 "$app_url/health" 2>/dev/null
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO- -T 1 "$app_url/health" 2>/dev/null
+        wget -qO- --no-proxy -T 1 "$app_url/health" 2>/dev/null
     fi
 }
 
@@ -85,14 +91,25 @@ trap stop_app EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-attempt=0
+deadline=$(($(date +%s) + 5))
 until is_ready; do
-    kill -0 "$app_pid" 2>/dev/null || fail "StockLlama exited before it was ready."
-    attempt=$((attempt + 1))
-    [ "$attempt" -lt 50 ] || fail "The app did not start. Check that $address is free."
+    if ! kill -0 "$app_pid" 2>/dev/null; then
+        # Another launcher may have won the race for the port.
+        if is_ready; then
+            open_browser
+            exit 0
+        fi
+        fail "StockLlama exited before it was ready."
+    fi
+    [ "$(date +%s)" -lt "$deadline" ] || fail "The app did not start. Check that $address is free."
     sleep 0.1
 done
 
 echo "StockLlama: $app_url - press Ctrl+C to stop."
 open_browser
-wait "$app_pid"
+if ! wait "$app_pid"; then
+    status=$?
+    # A second launcher that lost the bind race exits here while the winner serves.
+    is_ready && exit 0
+    exit "$status"
+fi
