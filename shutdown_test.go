@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"testing"
@@ -70,28 +71,38 @@ func TestServeUntilDoneForcesCloseAfterTimeout(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- serveUntilDone(ctx, server, listener, 50*time.Millisecond) }()
+	clientErr := make(chan error, 1)
 	go func() {
 		resp, err := http.Get("http://" + listener.Addr().String())
 		if err == nil {
 			resp.Body.Close()
 		}
+		clientErr <- err
 	}()
 	<-started
 	cancel()
 	select {
 	case err := <-done:
-		if err != context.DeadlineExceeded {
+		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err = %v, want context deadline exceeded", err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("shutdown did not give up after the timeout")
+	}
+	select {
+	case err := <-clientErr:
+		if err == nil {
+			t.Fatal("blocked request succeeded instead of being closed")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("blocked request was not closed after the shutdown timeout")
 	}
 }
 
 func TestServeUntilDoneReturnsServeError(t *testing.T) {
 	server, listener := startTestServer(t, http.NotFoundHandler())
 	listener.Close()
-	if err := serveUntilDone(context.Background(), server, listener, time.Second); err == nil {
-		t.Fatal("expected an error from a closed listener")
+	if err := serveUntilDone(context.Background(), server, listener, time.Second); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("err = %v, want net.ErrClosed", err)
 	}
 }
