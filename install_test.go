@@ -114,8 +114,8 @@ func TestInstallEngineVerifiesDigest(t *testing.T) {
 				if !filepath.IsAbs(path) {
 					t.Fatalf("installed engine path %q is not absolute", path)
 				}
-				if _, err := os.Stat(path); err != nil {
-					t.Fatal("engine not installed:", err)
+				if body, err := os.ReadFile(path); err != nil || string(body) != "fake engine" {
+					t.Fatalf("engine at %q contains %q, error %v", path, body, err)
 				}
 				return
 			}
