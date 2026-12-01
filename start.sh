@@ -26,6 +26,13 @@ fetch_health() {
     fi
 }
 
+is_ready() {
+    case $(fetch_health) in
+        *'"ready":true'* | *'"ready": true'*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 open_browser() {
     if [ "$(uname -s)" = Darwin ] && command -v open >/dev/null 2>&1; then
         open "$app_url" >/dev/null 2>&1 || true
@@ -43,7 +50,7 @@ needs_build() {
     return 1
 }
 
-if health=$(fetch_health) && case $health in *ready*) true ;; *) false ;; esac; then
+if is_ready; then
     open_browser
     exit 0
 fi
@@ -63,14 +70,23 @@ if needs_build; then
     "$go_cmd" build -trimpath -ldflags="-s -w" -o "$binary" . || fail "Build failed."
 fi
 
+stop_app() {
+    trap - EXIT INT TERM
+    if kill -0 "$app_pid" 2>/dev/null; then
+        # The app only handles SIGINT, which lets it stop Ollama and the engine.
+        kill -INT "$app_pid" 2>/dev/null || true
+        wait "$app_pid" 2>/dev/null || true
+    fi
+}
+
 "$binary" &
 app_pid=$!
-trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+trap stop_app EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 attempt=0
-until fetch_health >/dev/null; do
+until is_ready; do
     kill -0 "$app_pid" 2>/dev/null || fail "StockLlama exited before it was ready."
     attempt=$((attempt + 1))
     [ "$attempt" -lt 50 ] || fail "The app did not start. Check that $address is free."
