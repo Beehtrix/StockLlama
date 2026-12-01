@@ -15,9 +15,12 @@ fail() {
 }
 
 case $address in
-    *:0) fail "STOCKLLAMA_ADDR must use a fixed port, for example 127.0.0.1:8765." ;;
     127.0.0.1:* | localhost:* | '[::1]:'*) ;;
     *) fail "STOCKLLAMA_ADDR must bind to 127.0.0.1, localhost, or [::1], for example 127.0.0.1:8765." ;;
+esac
+case ${address##*:} in
+    *[!0]*) ;;
+    *) fail "STOCKLLAMA_ADDR must use a fixed port, for example 127.0.0.1:8765." ;;
 esac
 
 if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
