@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -217,6 +219,56 @@ func TestNoProfileEndpoints(t *testing.T) {
 			}
 		})
 	}
+}
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+func expectKeys(t *testing.T, name string, got map[string]any, want ...string) {
+	t.Helper()
+	if keys := sortedKeys(got); !slices.Equal(keys, want) {
+		t.Fatalf("%s keys = %v, want %v", name, keys, want)
+	}
+}
+func TestStateJSONKeys(t *testing.T) {
+	a := newApp(t.TempDir())
+	if err := a.saveProfile(fixture(t)); err != nil {
+		t.Fatal(err)
+	}
+	state := func() map[string]any {
+		t.Helper()
+		status, data := request(t, a, "GET", "/api/state", nil)
+		var got map[string]any
+		if status != 200 || json.Unmarshal(data, &got) != nil {
+			t.Fatal(status, string(data))
+		}
+		return got
+	}
+	top := []string{"board", "engine_installed", "has_key", "job", "profile", "profiles", "settings"}
+	got := state()
+	expectKeys(t, "no profile state", got, top...)
+	if profile, ok := got["profile"]; !ok || profile != nil {
+		t.Fatalf("profile = %v, want null", profile)
+	}
+	if status, data := request(t, a, "POST", "/api/load", map[string]string{"username": "target"}); status != 200 {
+		t.Fatal(status, string(data))
+	}
+	got = state()
+	expectKeys(t, "state", got, top...)
+	board, ok := got["board"].(map[string]any)
+	if !ok {
+		t.Fatalf("board = %T, want object", got["board"])
+	}
+	expectKeys(t, "board", board, "fen", "human", "legal", "message", "outcome", "turn")
+	profile, ok := got["profile"].(map[string]any)
+	if !ok {
+		t.Fatalf("profile = %T, want object", got["profile"])
+	}
+	expectKeys(t, "profile", profile, "analysed_moves", "games", "notes", "openings", "puzzle_count", "record", "username")
 }
 func TestDrillWrongCorrectReveal(t *testing.T) {
 	a := newApp(t.TempDir())
