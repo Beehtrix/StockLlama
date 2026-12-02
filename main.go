@@ -163,6 +163,11 @@ func (a *app) profiles() []string {
 	return names
 }
 
+type previewResponse struct {
+	Available   int  `json:"available"`
+	Cached      bool `json:"cached"`
+	Recommended int  `json:"recommended"`
+}
 type stateResponse struct {
 	Board           boardResponse           `json:"board"`
 	EngineInstalled bool                    `json:"engine_installed"`
@@ -334,7 +339,7 @@ func (a *app) handler() http.Handler {
 			fail(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"available": len(games), "recommended": recommendedGames(games), "cached": cached})
+		writeJSON(w, previewResponse{Available: len(games), Cached: cached, Recommended: recommendedGames(games)})
 	})
 	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
