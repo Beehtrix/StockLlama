@@ -45,6 +45,11 @@ func enginePath() string {
 		}
 		return nil
 	})
+	if found != "" {
+		if abs, e := filepath.Abs(found); e == nil {
+			return abs
+		}
+	}
 	return found
 }
 

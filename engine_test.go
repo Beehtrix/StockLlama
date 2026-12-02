@@ -142,3 +142,36 @@ func TestMateHelpers(t *testing.T) {
 		})
 	}
 }
+
+func TestEnginePathReturnsAbsolutePathForBundledEngine(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("STOCKFISH_PATH", "")
+	t.Setenv("PATH", t.TempDir())
+	if err := os.Mkdir("engines", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("engines", "stockfish-x"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := enginePath()
+	if !filepath.IsAbs(got) {
+		t.Fatalf("enginePath() = %q, want an absolute path", got)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(dir, "engines", "stockfish-x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved, err := filepath.EvalSymlinks(got); err != nil || resolved != want {
+		t.Fatalf("enginePath() = %q (resolved %q, err %v), want %q", got, resolved, err, want)
+	}
+}
+
+func TestEnginePathEmptyWhenNothingFound(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("STOCKFISH_PATH", "")
+	t.Setenv("PATH", t.TempDir())
+	if got := enginePath(); got != "" {
+		t.Fatalf("enginePath() = %q, want empty string", got)
+	}
+}

@@ -18,6 +18,9 @@ import (
 	"github.com/notnil/chess"
 )
 
+// drillLoss is the centipawn loss at or above which a move is saved as a drill.
+const drillLoss = 120
+
 type puzzle struct {
 	FEN    string `json:"fen"`
 	Best   string `json:"best_move"`
@@ -414,7 +417,7 @@ func buildProfile(games []rawGame, username string, e analyser, progress func(in
 			loss := max(0, a.CP+b.CP) // Each UCI score is relative to the side to move; turns changed.
 			p.Analysed++
 			p.Loss += loss
-			if loss >= 120 && b.Move != "" && len(p.Puzzles) < 64 {
+			if loss >= drillLoss && b.Move != "" && len(p.Puzzles) < 64 {
 				p.Puzzles = append(p.Puzzles, puzzle{after.String(), b.Move, loss, move.String()})
 			}
 			done++
